@@ -938,6 +938,17 @@
         const def = cloneDefault();
         _isApplyingRemote = true;
         const prevSettings = state.settings || {};
+        const mergeById = (remoteArr, localArr) => {
+          const rList = Array.isArray(remoteArr) ? remoteArr : [];
+          const lList = Array.isArray(localArr) ? localArr : [];
+          const map = new Map();
+          rList.forEach(item => { if (item && item.id) map.set(item.id, item); });
+          lList.forEach(item => {
+            if (!item || !item.id) return;
+            if (!map.has(item.id) && item.status === "pending") map.set(item.id, item);
+          });
+          return Array.from(map.values());
+        };
         state = {
           settings: {
             ...def.settings,
@@ -955,8 +966,8 @@
           lotteryOverrides: (remote.lotteryOverrides && typeof remote.lotteryOverrides === "object") ? remote.lotteryOverrides : {},
           carryoverUsage: (remote.carryoverUsage && typeof remote.carryoverUsage === "object") ? remote.carryoverUsage : { usedFromMonths: [], totalUsed: 0, logs: [] },
           bonusLedger: Array.isArray(remote.bonusLedger) ? remote.bonusLedger : [],
-          registrationRequests: Array.isArray(remote.registrationRequests) ? remote.registrationRequests : [],
-          shareUpgradeRequests: Array.isArray(remote.shareUpgradeRequests) ? remote.shareUpgradeRequests : []
+          registrationRequests: mergeById(remote.registrationRequests, state.registrationRequests),
+          shareUpgradeRequests: mergeById(remote.shareUpgradeRequests, state.shareUpgradeRequests)
         };
         memoryState = JSON.stringify(state);
         try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
@@ -1284,8 +1295,9 @@
       }
       renderNav();
       renderPage();
-      
-      
+      if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
+        pullStateFromCloud(true);
+      }
     }
 
     
@@ -1440,6 +1452,31 @@
                 </div>
               </div>
               ${renderPaymentsAccordion(pending, true)}
+              ${(() => {
+                const regReqs = (state.registrationRequests || []).filter(r => r.status === "pending");
+                if (!regReqs.length) return "";
+                return `<div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--border)">
+                  <div class="flex-between" style="margin-bottom:8px">
+                    <strong>درخواست‌های عضویت جدید (در انتظار تأیید: ${regReqs.length})</strong>
+                    <button type="button" class="small secondary" onclick="pullStateFromCloud(false)">به‌روزرسانی از سرور</button>
+                  </div>
+                  ${regReqs.map(r => `
+                    <div class="acc-item">
+                      <div class="acc-head">
+                        <span><strong>${r.name}</strong> — ${r.phone} — ${r.shares} سهم</span>
+                        <span class="pill ok">اساسنامه تأیید شده</span>
+                      </div>
+                      <div class="acc-body open flex-between">
+                        <div class="muted">کارت: <strong dir="ltr">${r.cardNumber || "ثبت نشده"}</strong> | ${r.bylawAcceptedAt || ""}</div>
+                        <div class="gap-8">
+                          <button type="button" class="small" onclick="decideRegistration('${r.id}','approved')">تأیید و عضویت</button>
+                          <button type="button" class="small danger" onclick="decideRegistration('${r.id}','rejected')">رد</button>
+                        </div>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>`;
+              })()}
             </div>
 
             <div class="card">
@@ -1496,7 +1533,10 @@
               const reqs = (state.registrationRequests || []).filter(r => r.status === "pending");
               if (!reqs.length) return "";
               return `<div class="card" style="border-right:4px solid var(--gold)">
-                <h3 style="margin-top:0">درخواست‌های عضویت جدید (در انتظار تأیید: ${reqs.length})</h3>
+                <div class="flex-between" style="margin-bottom:8px">
+                  <h3 style="margin:0">درخواست‌های عضویت جدید (در انتظار تأیید: ${reqs.length})</h3>
+                  <button type="button" class="small secondary" onclick="pullStateFromCloud(false)">به‌روزرسانی از سرور</button>
+                </div>
                 ${reqs.map(r => `
                   <div class="acc-item">
                     <div class="acc-head">
