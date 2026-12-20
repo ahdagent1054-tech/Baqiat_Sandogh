@@ -922,7 +922,10 @@
     }
     async function pullStateFromCloud(silent = true) {
       const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
-      if (!rawUrl) return false;
+      if (!rawUrl) {
+        if (!silent) toast("آدرس سرور ابری (exec) در تنظیمات وارد نشده است.");
+        return false;
+      }
       const provider = getCloudProvider();
       const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
       try {
@@ -1446,6 +1449,7 @@
                   </div>
                 </div>
                 <div class="gap-8">
+                  <button type="button" class="small secondary" onclick="pullStateFromCloud(false)">به‌روزرسانی از سرور</button>
                   <button type="button" class="small" id="goPayments">بررسی واریزی‌ها (${pending.length})</button>
                   <button type="button" class="small warn" id="goLottery">قرعه‌کشی و وام</button>
                   <button type="button" class="small secondary" id="goMembers">اعضا (${state.members.length})</button>
@@ -2860,10 +2864,19 @@ function doPost(e) {
         bylawAcceptedAt: persianNow(),
         status: "pending"
       });
-      saveState();
-      document.getElementById("registerForm").reset();
-      toast("درخواست عضویت شما ثبت شد و در انتظار تأیید مدیر است.");
-      setLoginTab("member");
+      memoryState = JSON.stringify(state);
+      try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
+      const submitBtn = document.querySelector('#registerForm button[type="submit"]');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "در حال ارسال درخواست..."; }
+      (async () => {
+        if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
+          await pushStateToCloud(false);
+        }
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
+        document.getElementById("registerForm").reset();
+        toast("درخواست عضویت شما ثبت شد و در انتظار تأیید مدیر است.");
+        setLoginTab("member");
+      })();
     };
 
     document.getElementById("loginForm").onsubmit = e => {
