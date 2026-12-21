@@ -920,31 +920,106 @@
         if (!silent) toast("خطا در ارسال به سرور: آدرس، کلید یا دسترسی را بررسی کنید.");
       }
     }
+    let cloudLogs = [];
+    let cloudLogsLoading = false;
+    let cloudLogsError = "";
+    let logsFilter = "all";
+
+    async function fetchLogsFromCloud(silent = false) {
+      const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
+      if (!rawUrl || getCloudProvider() !== "apps_script") {
+        if (!silent) toast("آدرس سرور Google Apps Script تنظیم نشده است.");
+        return false;
+      }
+      const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+      cloudLogsLoading = true;
+      cloudLogsError = "";
+      if (session && session.role === "admin" && activeNav === "logs") renderPage();
+      try {
+        const sep = rawUrl.includes("?") ? "&" : "?";
+        const url = rawUrl + sep + "key=" + encodeURIComponent(secretKey) + "&action=get_logs";
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const payload = await res.json();
+        if (payload && payload.ok === false) throw new Error(payload.error || "server_error");
+        cloudLogs = Array.isArray(payload.logs) ? payload.logs : [];
+        cloudLogsLoading = false;
+        if (!silent) toast(`لاگ‌ها به‌روز شد (${cloudLogs.length} مورد).`);
+        if (session && session.role === "admin" && activeNav === "logs") renderPage();
+        return true;
+      } catch (err) {
+        cloudLogsLoading = false;
+        cloudLogsError = String(err && err.message || err);
+        if (!silent) toast("خطا در دریافت لاگ‌ها از سرور: " + cloudLogsError);
+        if (session && session.role === "admin" && activeNav === "logs") renderPage();
+        return false;
+      }
+    }
+
+    function logEventToCloud(eventName, detail = "", extra = {}) {
+      try {
+        const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
+        if (!rawUrl || getCloudProvider() !== "apps_script") return;
+        const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+        const payload = {
+          key: secretKey,
+          action: "log",
+          event: String(eventName || "unknown"),
+          name: String(extra.name || ""),
+          phone: String(extra.phone || ""),
+          detail: String(detail || ""),
+          userAgent: String(navigator.userAgent || "").slice(0, 180)
+        };
+        fetch(rawUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload),
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
     async function sendRegistrationToCloud(req) {
       const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
       if (!rawUrl) return { ok: false, error: "no_url" };
       const provider = getCloudProvider();
       const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
-      try {
-        if (provider !== "apps_script") {
+      if (provider !== "apps_script") {
+        try {
           await pushStateToCloud(true);
           return { ok: true };
+        } catch (err) {
+          return { ok: false, error: String(err && err.message || err) };
         }
-        const res = await fetch(rawUrl, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ key: secretKey, action: "register", request: req })
-        });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const txt = await res.text();
-        if (txt) {
-          const parsed = JSON.parse(txt);
-          if (parsed && parsed.ok === false) return { ok: false, error: parsed.error || "server_error" };
-        }
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: String(err && err.message || err) };
       }
+      const attempt = async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        try {
+          const res = await fetch(rawUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ key: secretKey, action: "register", request: req }),
+            signal: ctrl.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const txt = await res.text();
+          if (txt) {
+            const parsed = JSON.parse(txt);
+            if (parsed && parsed.ok === false) return { ok: false, error: parsed.error || "server_error" };
+          }
+          return { ok: true };
+        } catch (err) {
+          clearTimeout(timer);
+          return { ok: false, error: err && err.name === "AbortError" ? "timeout" : String(err && err.message || err) };
+        }
+      };
+      let res = await attempt();
+      if (!res.ok && res.error !== "duplicate_pending" && res.error !== "unauthorized") {
+        await new Promise(r => setTimeout(r, 1200));
+        res = await attempt();
+      }
+      return res;
     }
     async function sendRegStatusToCloud(id, status) {
       const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
@@ -1353,6 +1428,7 @@
             { id: "payments", label: "واریزی‌ها" },
             { id: "ledger", label: "گردش حساب" },
             { id: "lottery", label: "قرعه‌کشی و وام" },
+            { id: "logs", label: "لاگ‌ها" },
             { id: "bylaw", label: "اساسنامه" },
             { id: "settings", label: "تنظیمات" }
           ]
@@ -1418,6 +1494,7 @@
             { id: "payments", label: "واریزی‌ها", crumb: "", badge: pendingCount || "" },
             { id: "ledger", label: "گردش حساب", crumb: "" },
             { id: "lottery", label: "قرعه‌کشی", crumb: "" },
+            { id: "logs", label: "لاگ‌ها", crumb: "" },
             { id: "bylaw", label: "اساسنامه", crumb: "" },
             { id: "settings", label: "تنظیمات", crumb: "" }
           ]
@@ -1453,6 +1530,9 @@
           closeDrawer();
           renderNav();
           renderPage();
+          if (session && session.role === "admin" && activeNav === "logs") {
+            fetchLogsFromCloud(true);
+          }
         };
       });
     }
@@ -1890,6 +1970,78 @@
             toast(`برنده: ${winner.name}`);
             renderPage();
           };
+        } else if (activeNav === "logs") {
+          const eventLabels = {
+            page_view: ["بازدید صفحه", "ok"],
+            open_register_tab: ["باز کردن ثبت‌نام", "warn"],
+            register_attempt: ["تلاش ثبت‌نام", "warn"],
+            register_success: ["ثبت‌نام موفق", "ok"],
+            register_error: ["خطای ثبت‌نام", "danger"]
+          };
+          const countBy = (ev) => cloudLogs.filter(x => x.event === ev).length;
+          const totalViews = countBy("page_view");
+          const totalOpenReg = countBy("open_register_tab");
+          const totalSuccess = countBy("register_success");
+          const totalErrors = countBy("register_error");
+          const filtered = logsFilter === "all" ? cloudLogs : cloudLogs.filter(x => x.event === logsFilter);
+
+          box.innerHTML = `
+            <div class="kpi-grid">
+              <div class="kpi-card"><div class="kpi-label">بازدید لینک (page_view)</div><div class="kpi-val">${totalViews}</div></div>
+              <div class="kpi-card gold"><div class="kpi-label">ورود به تب ثبت‌نام</div><div class="kpi-val">${totalOpenReg}</div></div>
+              <div class="kpi-card"><div class="kpi-label">ثبت‌نام موفق</div><div class="kpi-val" style="color:var(--ok)">${totalSuccess}</div></div>
+              <div class="kpi-card gold"><div class="kpi-label">خطاهای ثبت‌نام</div><div class="kpi-val" style="color:var(--danger)">${totalErrors}</div></div>
+            </div>
+            <div class="card">
+              <div class="flex-between">
+                <div>
+                  <h3 style="margin:0">گزارش لاگ‌های بازدید و ثبت‌نام</h3>
+                  <div class="muted" style="margin-top:4px">
+                    ${cloudLogsLoading ? "در حال دریافت از سرور..." : (cloudLogsError ? "خطا: " + cloudLogsError : `مجموع لاگ‌های دریافت‌شده: ${cloudLogs.length}`)}
+                  </div>
+                </div>
+                <div class="gap-8">
+                  <button type="button" class="small" id="btnRefreshLogs">به‌روزرسانی لاگ‌ها</button>
+                </div>
+              </div>
+              <div class="gap-8" style="margin-top:12px" id="logsFilterBar">
+                <button type="button" class="small ${logsFilter === "all" ? "" : "secondary"}" data-lf="all">همه (${cloudLogs.length})</button>
+                <button type="button" class="small ${logsFilter === "page_view" ? "" : "secondary"}" data-lf="page_view">بازدید (${totalViews})</button>
+                <button type="button" class="small ${logsFilter === "open_register_tab" ? "" : "secondary"}" data-lf="open_register_tab">تب ثبت‌نام (${totalOpenReg})</button>
+                <button type="button" class="small ${logsFilter === "register_attempt" ? "" : "secondary"}" data-lf="register_attempt">تلاش (${countBy("register_attempt")})</button>
+                <button type="button" class="small ${logsFilter === "register_success" ? "" : "secondary"}" data-lf="register_success">موفق (${totalSuccess})</button>
+                <button type="button" class="small ${logsFilter === "register_error" ? "" : "secondary"}" data-lf="register_error">خطا (${totalErrors})</button>
+              </div>
+              <div class="table-wrap" style="margin-top:12px">
+                ${filtered.length ? `
+                  <table>
+                    <thead><tr><th>زمان</th><th>رویداد</th><th>نام</th><th>شماره تماس</th><th>جزئیات</th><th>مرورگر / دستگاه</th></tr></thead>
+                    <tbody>
+                      ${filtered.map(lg => {
+                        const [lbl, cls] = eventLabels[lg.event] || [lg.event || "-", "warn"];
+                        return `<tr>
+                          <td class="num-cell" dir="ltr" style="font-size:0.78rem">${String(lg.timestamp || "").replace("T", " ").slice(0, 19)}</td>
+                          <td><span class="pill ${cls}">${lbl}</span></td>
+                          <td>${lg.name || "-"}</td>
+                          <td class="num-cell" dir="ltr">${lg.phone || "-"}</td>
+                          <td style="white-space:normal;min-width:160px">${lg.detail || "-"}</td>
+                          <td class="muted" style="font-size:0.74rem;max-width:220px;overflow:hidden;text-overflow:ellipsis" dir="ltr">${lg.userAgent || "-"}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                ` : `<p class="muted" style="margin-top:12px">${cloudLogsLoading ? "در حال بارگذاری..." : "لاگی برای نمایش وجود ندارد."}</p>`}
+              </div>
+            </div>
+          `;
+          const btnRef = document.getElementById("btnRefreshLogs");
+          if (btnRef) btnRef.onclick = () => fetchLogsFromCloud(false);
+          document.querySelectorAll("#logsFilterBar [data-lf]").forEach(btn => {
+            btn.onclick = () => {
+              logsFilter = btn.dataset.lf;
+              renderPage();
+            };
+          });
         } else if (activeNav === "bylaw") {
           const s = state.settings;
           box.innerHTML = `
@@ -2875,23 +3027,35 @@ function doPost(e) {
     document.getElementById("segMember").onclick = () => { loginRole = "member"; updateLoginUI(); };
     document.getElementById("segAdmin").onclick = () => { loginRole = "admin"; updateLoginUI(); };
     document.getElementById("subLogin").onclick = () => { memberMode = "login"; updateLoginUI(); };
-    document.getElementById("subRegister").onclick = () => { memberMode = "register"; updateLoginUI(); };
+    document.getElementById("subRegister").onclick = () => { memberMode = "register"; updateLoginUI(); logEventToCloud("open_register_tab", "کاربر وارد تب ثبت‌نام جدید شد"); };
     updateLoginUI();
 
     document.getElementById("registerForm").onsubmit = e => {
       e.preventDefault();
       const name = document.getElementById("regName").value.trim();
       const phone = normDigits(document.getElementById("regPhone").value);
-      const pass = document.getElementById("regPass").value.trim();
+      const pass = normDigits(document.getElementById("regPass").value);
       const shares = Number(document.getElementById("regShares").value);
-      const cardNumber = document.getElementById("regCard").value.trim();
+      const cardNumber = normDigits(document.getElementById("regCard").value);
       const accepted = document.getElementById("regAcceptBylaw").checked;
-      if (!accepted) return toast("پذیرش اساسنامه و قوانین الزامی است.");
-      if (state.members.some(m => normDigits(m.phone) === phone)) return toast("این شماره تماس قبلاً عضو صندوق است.");
+      if (!accepted) {
+        logEventToCloud("register_error", "عدم تیک زدن اساسنامه", { name, phone });
+        return toast("پذیرش اساسنامه و قوانین الزامی است.");
+      }
+      if (!name || phone.length < 10) {
+        logEventToCloud("register_error", "نام یا شماره تماس ناقص", { name, phone });
+        return toast("لطفاً نام کامل و شماره تماس معتبر (مثلاً 0912...) وارد کنید.");
+      }
+      if (state.members.some(m => normDigits(m.phone) === phone)) {
+        logEventToCloud("register_error", "شماره قبلاً عضو است", { name, phone });
+        return toast("این شماره تماس قبلاً عضو صندوق است.");
+      }
       state.registrationRequests = state.registrationRequests || [];
       if (state.registrationRequests.some(r => r.status === "pending" && normDigits(r.phone) === phone)) {
+        logEventToCloud("register_error", "درخواست تکراری در صف محلی", { name, phone });
         return toast("درخواست عضویت با این شماره در انتظار تأیید مدیر است.");
       }
+      logEventToCloud("register_attempt", "تلاش برای ارسال فرم ثبت‌نام", { name, phone });
       const newReq = {
         id: "req" + Date.now(),
         name,
@@ -2915,13 +3079,17 @@ function doPost(e) {
         }
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
         if (!res.ok) {
+          logEventToCloud("register_error", "خطای سرور: " + (res.error || "unknown"), { name, phone });
           if (res.error === "duplicate_pending") {
             toast("این شماره قبلاً درخواست ثبت‌نام در انتظار تأیید دارد.");
+          } else if (res.error === "timeout") {
+            toast("پاسخ سرور دیر آمد (احتمالاً مشکل اینترنت). لطفاً چند لحظه دیگر دوباره امتحان کنید.");
           } else {
-            toast("خطا در ارسال درخواست به سرور. لطفاً دوباره تلاش کنید.");
+            toast("خطا در ارسال درخواست به سرور (" + (res.error || "شبکه") + "). لطفاً دوباره تلاش کنید.");
           }
           return;
         }
+        logEventToCloud("register_success", "ثبت‌نام با موفقیت به شیت ارسال شد", { name, phone });
         document.getElementById("registerForm").reset();
         toast("درخواست عضویت شما با موفقیت ثبت شد و در انتظار تأیید مدیر است.");
         setLoginTab("member");
@@ -2952,6 +3120,7 @@ function doPost(e) {
     document.getElementById("backdrop").onclick = closeDrawer;
 setInterval(() => { const el = document.getElementById("clockChip"); if (el) el.textContent = persianNow(); }, 1000);
     renderLoginSamples();
+    logEventToCloud("page_view", "ورود به صفحه صندوق");
   
   
   </script>
