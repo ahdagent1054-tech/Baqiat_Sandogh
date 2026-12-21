@@ -920,6 +920,44 @@
         if (!silent) toast("خطا در ارسال به سرور: آدرس، کلید یا دسترسی را بررسی کنید.");
       }
     }
+    async function sendRegistrationToCloud(req) {
+      const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
+      if (!rawUrl) return { ok: false, error: "no_url" };
+      const provider = getCloudProvider();
+      const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+      try {
+        if (provider !== "apps_script") {
+          await pushStateToCloud(true);
+          return { ok: true };
+        }
+        const res = await fetch(rawUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ key: secretKey, action: "register", request: req })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const txt = await res.text();
+        if (txt) {
+          const parsed = JSON.parse(txt);
+          if (parsed && parsed.ok === false) return { ok: false, error: parsed.error || "server_error" };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String(err && err.message || err) };
+      }
+    }
+    async function sendRegStatusToCloud(id, status) {
+      const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
+      if (!rawUrl || getCloudProvider() !== "apps_script") return;
+      const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+      try {
+        await fetch(rawUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ key: secretKey, action: "reg_status", id, status })
+        });
+      } catch (err) {}
+    }
     async function pullStateFromCloud(silent = true) {
       const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
       if (!rawUrl) {
@@ -2553,6 +2591,7 @@ function doPost(e) {
       } else {
         toast("درخواست عضویت رد شد.");
       }
+      sendRegStatusToCloud(id, decision);
       saveState();
       renderNav();
       renderPage();
@@ -2853,7 +2892,7 @@ function doPost(e) {
       if (state.registrationRequests.some(r => r.status === "pending" && normDigits(r.phone) === phone)) {
         return toast("درخواست عضویت با این شماره در انتظار تأیید مدیر است.");
       }
-      state.registrationRequests.unshift({
+      const newReq = {
         id: "req" + Date.now(),
         name,
         phone,
@@ -2863,18 +2902,28 @@ function doPost(e) {
         bylawAccepted: true,
         bylawAcceptedAt: persianNow(),
         status: "pending"
-      });
+      };
+      state.registrationRequests.unshift(newReq);
       memoryState = JSON.stringify(state);
       try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
       const submitBtn = document.querySelector('#registerForm button[type="submit"]');
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "در حال ارسال درخواست..."; }
       (async () => {
+        let res = { ok: true };
         if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
-          await pushStateToCloud(false);
+          res = await sendRegistrationToCloud(newReq);
         }
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
+        if (!res.ok) {
+          if (res.error === "duplicate_pending") {
+            toast("این شماره قبلاً درخواست ثبت‌نام در انتظار تأیید دارد.");
+          } else {
+            toast("خطا در ارسال درخواست به سرور. لطفاً دوباره تلاش کنید.");
+          }
+          return;
+        }
         document.getElementById("registerForm").reset();
-        toast("درخواست عضویت شما ثبت شد و در انتظار تأیید مدیر است.");
+        toast("درخواست عضویت شما با موفقیت ثبت شد و در انتظار تأیید مدیر است.");
         setLoginTab("member");
       })();
     };
