@@ -1007,7 +1007,7 @@
           lotteryOverrides: (remote.lotteryOverrides && typeof remote.lotteryOverrides === "object") ? remote.lotteryOverrides : {},
           carryoverUsage: (remote.carryoverUsage && typeof remote.carryoverUsage === "object") ? remote.carryoverUsage : { usedFromMonths: [], totalUsed: 0, logs: [] },
           bonusLedger: Array.isArray(remote.bonusLedger) ? remote.bonusLedger : [],
-          registrationRequests: mergeById(remote.registrationRequests, state.registrationRequests),
+          registrationRequests: Array.isArray(remote.registrationRequests) ? remote.registrationRequests : [],
           shareUpgradeRequests: mergeById(remote.shareUpgradeRequests, state.shareUpgradeRequests)
         };
         memoryState = JSON.stringify(state);
