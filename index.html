@@ -791,38 +791,14 @@
         cloudSecretKey: "123454321",
         cloudAutoSync: true
       },
-      members: [
-        { id: "m1", name: "علی رضایی", phone: "09120000001", pass: "1234", shares: 20, status: "active", optOutLottery: false, cardNumber: "6037 9971 1111 2222" },
-        { id: "m2", name: "زهرا کاظمی", phone: "09120000002", pass: "1234", shares: 15, status: "active", optOutLottery: false, cardNumber: "6219 8619 3333 4444" },
-        { id: "m3", name: "محمد کریمی", phone: "09120000003", pass: "1234", shares: 25, status: "active", optOutLottery: true, cardNumber: "5022 2910 5555 6666" },
-        { id: "m4", name: "سارا مرادی", phone: "09120000004", pass: "1234", shares: 10, status: "active", optOutLottery: false, cardNumber: "6104 3377 7777 8888" }
-      ],
-      payments: [
-        { id: "p1", memberId: "m1", monthLabel: "فروردین ۱۴۰۵", amount: 400000, trackingCode: "TRK-1001", status: "approved", note: "", createdAt: "۱۴۰۵/۰۱/۰۳ - ۰۹:۱۵" },
-        { id: "p2", memberId: "m2", monthLabel: "فروردین ۱۴۰۵", amount: 300000, trackingCode: "TRK-1002", status: "approved", note: "", createdAt: "۱۴۰۵/۰۱/۰۴ - ۱۱:۲۰" },
-        { id: "p3", memberId: "m1", monthLabel: "اردیبهشت ۱۴۰۵", amount: 400000, trackingCode: "TRK-1003", status: "approved", note: "", createdAt: "۱۴۰۵/۰۲/۰۲ - ۱۰:۰۵" },
-        { id: "p4", memberId: "m3", monthLabel: "اردیبهشت ۱۴۰۵", amount: 500000, trackingCode: "TRK-1004", status: "approved", note: "", createdAt: "۱۴۰۵/۰۲/۰۳ - ۱۶:۴۰" },
-        { id: "p5", memberId: "m4", monthLabel: "خرداد ۱۴۰۵", amount: 200000, trackingCode: "TRK-1005", status: "pending", note: "منتظر بررسی مدیر", createdAt: "۱۴۰۵/۰۳/۰۲ - ۰۸:۵۰" }
-      ],
-      loans: [
-        { id: "l1", memberId: "m2", amount: 1200000, installmentsTotal: 10, installmentsPaid: 1, status: "active", date: "۱۴۰۵/۰۲/۱۰ - ۱۸:۰۰" }
-      ],
-      ledger: [
-        { id: "t1", memberId: "m1", monthLabel: "فروردین ۱۴۰۵", amount: 400000, desc: "واریز حق سهم فروردین (TRK-1001)", date: "۱۴۰۵/۰۱/۰۳ - ۰۹:۱۵" },
-        { id: "t2", memberId: "m2", monthLabel: "فروردین ۱۴۰۵", amount: 300000, desc: "واریز حق سهم فروردین (TRK-1002)", date: "۱۴۰۵/۰۱/۰۴ - ۱۱:۲۰" },
-        { id: "t3", memberId: "m3", monthLabel: "فروردین ۱۴۰۵", amount: 500000, desc: "واریز حق سهم فروردین (TRK-1000)", date: "۱۴۰۵/۰۱/۰۴ - ۱۵:۰۰" },
-        { id: "t4", memberId: "m4", monthLabel: "فروردین ۱۴۰۵", amount: 200000, desc: "واریز حق سهم فروردین (TRK-1000B)", date: "۱۴۰۵/۰۱/۰۵ - ۱۲:۰۰" },
-        { id: "t5", memberId: "m1", monthLabel: "اردیبهشت ۱۴۰۵", amount: 400000, desc: "واریز حق سهم اردیبهشت (TRK-1003)", date: "۱۴۰۵/۰۲/۰۲ - ۱۰:۰۵" },
-        { id: "t6", memberId: "m3", monthLabel: "اردیبهشت ۱۴۰۵", amount: 500000, desc: "واریز حق سهم اردیبهشت (TRK-1004)", date: "۱۴۰۵/۰۲/۰۳ - ۱۶:۴۰" },
-        { id: "t7", memberId: "m2", monthLabel: "اردیبهشت ۱۴۰۵", amount: -1200000, desc: "پرداخت وام قرعه‌کشی به زهرا کاظمی", date: "۱۴۰۵/۰۲/۱۰ - ۱۸:۰۰" },
-        { id: "t8", memberId: "m2", monthLabel: "خرداد ۱۴۰۵", amount: 120000, desc: "بازپرداخت قسط ۱ از ۱۰ وام", date: "۱۴۰۵/۰۳/۰۴ - ۱۲:۱۰" }
-      ],
+      members: [],
+      payments: [],
+      loans: [],
+      ledger: [],
       lotteryOverrides: {},
       carryoverUsage: { usedFromMonths: [], totalUsed: 0, logs: [] },
       bonusLedger: [],
-      lotteryLogs: [
-        { id: "lg1", date: "۱۴۰۵/۰۲/۱۰ - ۱۸:۰۰", winnerId: "m2", candidates: ["علی رضایی", "زهرا کاظمی"], amount: 3000000, note: "قرعه‌کشی رسمی اردیبهشت" }
-      ],
+      lotteryLogs: [],
       registrationRequests: [],
       shareUpgradeRequests: []
     };
@@ -3221,6 +3197,13 @@ function doPost(e) {
 setInterval(() => { const el = document.getElementById("clockChip"); if (el) el.textContent = persianNow(); }, 1000);
     renderLoginSamples();
     logEventToCloud("page_view", "ورود به صفحه صندوق");
+    if (state.settings && state.settings.cloudUrl) {
+      const sel = document.getElementById("loginMemberSelect");
+      if (sel && (!state.members || !state.members.length)) {
+        sel.innerHTML = `<option value="">در حال دریافت لیست اعضا از سرور...</option>`;
+      }
+      pullStateFromCloud(true);
+    }
   
   
   </script>
