@@ -956,11 +956,88 @@
       }
     }
 
+    function detectBrowserAndOs(uaRaw = "") {
+      const ua = String(uaRaw || navigator.userAgent || "");
+      let os = "ناشناس";
+      if (/iPhone/i.test(ua)) os = "iPhone (iOS)";
+      else if (/iPad/i.test(ua)) os = "iPad (iPadOS)";
+      else if (/Android/i.test(ua)) os = "Android";
+      else if (/Windows NT 10|Windows NT 11/i.test(ua)) os = "Windows";
+      else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+      else if (/Linux/i.test(ua)) os = "Linux";
+
+      let browser = "مرورگر ناشناس";
+      if (/EdgA?\/|Edge\//i.test(ua)) {
+        const m = ua.match(/(?:EdgA?|Edge)\/([\d.]+)/i);
+        browser = "Edge" + (m ? " " + m[1].split(".")[0] : "");
+      } else if (/OPR\/|Opera/i.test(ua)) {
+        const m = ua.match(/(?:OPR|Opera)\/([\d.]+)/i);
+        browser = "Opera" + (m ? " " + m[1].split(".")[0] : "");
+      } else if (/SamsungBrowser/i.test(ua)) {
+        const m = ua.match(/SamsungBrowser\/([\d.]+)/i);
+        browser = "Samsung Internet" + (m ? " " + m[1].split(".")[0] : "");
+      } else if (/YaBrowser/i.test(ua)) {
+        browser = "Yandex";
+      } else if (/CriOS|Chrome\//i.test(ua)) {
+        const m = ua.match(/(?:CriOS|Chrome)\/([\d.]+)/i);
+        browser = "Chrome" + (m ? " " + m[1].split(".")[0] : "");
+      } else if (/Firefox\/|FxiOS/i.test(ua)) {
+        const m = ua.match(/(?:Firefox|FxiOS)\/([\d.]+)/i);
+        browser = "Firefox" + (m ? " " + m[1].split(".")[0] : "");
+      } else if (/Safari\//i.test(ua) && !/Chrome|Chromium|CriOS/i.test(ua)) {
+        const m = ua.match(/Version\/([\d.]+)/i);
+        browser = "Safari" + (m ? " " + m[1].split(".")[0] : "");
+      }
+
+      if (uaRaw === "" && navigator.userAgentData) {
+        const uad = navigator.userAgentData;
+        if (uad.platform) {
+          const p = String(uad.platform).toLowerCase();
+          if (p.includes("win")) os = "Windows";
+          else if (p.includes("mac")) os = "macOS";
+          else if (p.includes("android")) os = "Android";
+          else if (p.includes("ios")) os = "iOS";
+        }
+        if (Array.isArray(uad.brands) && uad.brands.length) {
+          const useful = uad.brands.find(b => !/Not.?A.?Brand/i.test(b.brand));
+          if (useful) browser = `${useful.brand} ${useful.version || ""}`.trim();
+        }
+      }
+      return `${os} / ${browser}`;
+    }
+
+    function formatTehranLogTime(rawTs) {
+      const s = String(rawTs || "").trim();
+      if (!s) return "-";
+      const parsed = new Date(s);
+      if (Number.isNaN(parsed.getTime())) return s.replace("T", " ").slice(0, 19);
+      try {
+        const datePart = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+          timeZone: "Asia/Tehran",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).format(parsed);
+        const timePart = new Intl.DateTimeFormat("fa-IR", {
+          timeZone: "Asia/Tehran",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        }).format(parsed);
+        return `${datePart} - ${timePart}`;
+      } catch {
+        return parsed.toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
+      }
+    }
+
     function logEventToCloud(eventName, detail = "", extra = {}) {
       try {
         const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
         if (!rawUrl || getCloudProvider() !== "apps_script") return;
         const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+        const deviceSummary = detectBrowserAndOs("");
+        const rawUa = String(navigator.userAgent || "").slice(0, 140);
         const payload = {
           key: secretKey,
           action: "log",
@@ -968,7 +1045,7 @@
           name: String(extra.name || ""),
           phone: String(extra.phone || ""),
           detail: String(detail || ""),
-          userAgent: String(navigator.userAgent || "").slice(0, 180)
+          userAgent: `${deviceSummary} | ${rawUa}`.slice(0, 220)
         };
         fetch(rawUrl, {
           method: "POST",
@@ -2019,13 +2096,15 @@
                     <tbody>
                       ${filtered.map(lg => {
                         const [lbl, cls] = eventLabels[lg.event] || [lg.event || "-", "warn"];
+                        const uaStr = String(lg.userAgent || "");
+                        const uaClean = uaStr.includes(" | ") ? uaStr.split(" | ")[0] : detectBrowserAndOs(uaStr);
                         return `<tr>
-                          <td class="num-cell" dir="ltr" style="font-size:0.78rem">${String(lg.timestamp || "").replace("T", " ").slice(0, 19)}</td>
+                          <td class="num-cell" style="font-size:0.78rem">${formatTehranLogTime(lg.timestamp)}</td>
                           <td><span class="pill ${cls}">${lbl}</span></td>
                           <td>${lg.name || "-"}</td>
                           <td class="num-cell" dir="ltr">${lg.phone || "-"}</td>
                           <td style="white-space:normal;min-width:160px">${lg.detail || "-"}</td>
-                          <td class="muted" style="font-size:0.74rem;max-width:220px;overflow:hidden;text-overflow:ellipsis" dir="ltr">${lg.userAgent || "-"}</td>
+                          <td class="muted" style="font-size:0.78rem;max-width:240px;overflow:hidden;text-overflow:ellipsis" title="${uaStr.replace(/"/g, '&quot;')}">${uaClean || "-"}</td>
                         </tr>`;
                       }).join("")}
                     </tbody>
