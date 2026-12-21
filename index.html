@@ -3126,49 +3126,60 @@ function doPost(e) {
         logEventToCloud("register_error", "شماره قبلاً عضو است", { name, phone });
         return toast("این شماره تماس قبلاً عضو صندوق است.");
       }
-      state.registrationRequests = state.registrationRequests || [];
-      if (state.registrationRequests.some(r => r.status === "pending" && normDigits(r.phone) === phone)) {
-        logEventToCloud("register_error", "درخواست تکراری در صف محلی", { name, phone });
-        return toast("درخواست عضویت با این شماره در انتظار تأیید مدیر است.");
-      }
-      logEventToCloud("register_attempt", "تلاش برای ارسال فرم ثبت‌نام", { name, phone });
-      const newReq = {
-        id: "req" + Date.now(),
-        name,
-        phone,
-        pass: pass || "1234",
-        shares,
-        cardNumber,
-        bylawAccepted: true,
-        bylawAcceptedAt: persianNow(),
-        status: "pending"
-      };
-      state.registrationRequests.unshift(newReq);
-      memoryState = JSON.stringify(state);
-      try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
       const submitBtn = document.querySelector('#registerForm button[type="submit"]');
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "در حال ارسال درخواست..."; }
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "در حال بررسی و ارسال..."; }
       (async () => {
-        let res = { ok: true };
-        if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
-          res = await sendRegistrationToCloud(newReq);
+        if (state.settings && state.settings.cloudUrl) {
+          await pullStateFromCloud(true);
         }
+        if (state.members.some(m => normDigits(m.phone) === phone)) {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
+          logEventToCloud("register_error", "شماره قبلاً عضو است", { name, phone });
+          return toast("این شماره تماس قبلاً عضو صندوق است.");
+        }
+        state.registrationRequests = state.registrationRequests || [];
+        const existingPending = state.registrationRequests.find(r => r.status === "pending" && normDigits(r.phone) === phone);
+        if (existingPending) {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
+          logEventToCloud("register_error", "درخواست تکراری در صف", { name, phone });
+          return toast("درخواست عضویت با این شماره قبلاً ثبت شده و در انتظار تأیید مدیر است.");
+        }
+        logEventToCloud("register_attempt", "تلاش برای ارسال فرم ثبت‌نام", { name, phone });
+        const newReq = {
+          id: "req" + Date.now(),
+          name,
+          phone,
+          pass: pass || "1234",
+          shares,
+          cardNumber,
+          bylawAccepted: true,
+          bylawAcceptedAt: persianNow(),
+          status: "pending"
+        };
+        const res = (state.settings && state.settings.cloudUrl)
+          ? await sendRegistrationToCloud(newReq)
+          : { ok: true };
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "ارسال درخواست عضویت"; }
         if (!res.ok) {
           logEventToCloud("register_error", "خطای سرور: " + (res.error || "unknown"), { name, phone });
           if (res.error === "duplicate_pending") {
-            toast("این شماره قبلاً درخواست ثبت‌نام در انتظار تأیید دارد.");
+            await pullStateFromCloud(true);
+            toast("این شماره قبلاً در شیت ثبت شده و در انتظار تأیید مدیر است.");
           } else if (res.error === "timeout") {
-            toast("پاسخ سرور دیر آمد (احتمالاً مشکل اینترنت). لطفاً چند لحظه دیگر دوباره امتحان کنید.");
+            toast("پاسخ سرور دیر آمد. لطفاً چند لحظه دیگر دوباره امتحان کنید.");
           } else {
-            toast("خطا در ارسال درخواست به سرور (" + (res.error || "شبکه") + "). لطفاً دوباره تلاش کنید.");
+            toast("خطا در ارسال درخواست به سرور (" + (res.error || "شبکه") + ").");
           }
           return;
         }
+        state.registrationRequests.unshift(newReq);
+        memoryState = JSON.stringify(state);
+        try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
         logEventToCloud("register_success", "ثبت‌نام با موفقیت به شیت ارسال شد", { name, phone });
         document.getElementById("registerForm").reset();
         toast("درخواست عضویت شما با موفقیت ثبت شد و در انتظار تأیید مدیر است.");
         setLoginTab("member");
+        await pullStateFromCloud(true);
       })();
     };
 
