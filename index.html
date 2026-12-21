@@ -765,6 +765,15 @@
 
 
     const STORAGE_KEY = "baghiyat_sandogh_v22";
+    // پاکسازی کامل هرگونه داده قدیمی در localStorage برای جلوگیری از تداخل
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.includes("baghiyat")) localStorage.removeItem(k);
+      }
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {}
+
     const normDigits = (s) => String(s || "").trim()
       .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
       .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632));
@@ -807,7 +816,7 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || memoryState;
+        const raw = memoryState;
         if (!raw) return cloneDefault();
         const parsed = JSON.parse(raw);
         const def = cloneDefault();
@@ -1156,11 +1165,11 @@
           lotteryOverrides: (remote.lotteryOverrides && typeof remote.lotteryOverrides === "object") ? remote.lotteryOverrides : {},
           carryoverUsage: (remote.carryoverUsage && typeof remote.carryoverUsage === "object") ? remote.carryoverUsage : { usedFromMonths: [], totalUsed: 0, logs: [] },
           bonusLedger: Array.isArray(remote.bonusLedger) ? remote.bonusLedger : [],
-          registrationRequests: mergeById(remote.registrationRequests, state.registrationRequests),
-          shareUpgradeRequests: mergeById(remote.shareUpgradeRequests, state.shareUpgradeRequests)
+          registrationRequests: Array.isArray(remote.registrationRequests) ? remote.registrationRequests : [],
+          shareUpgradeRequests: Array.isArray(remote.shareUpgradeRequests) ? remote.shareUpgradeRequests : []
         };
         memoryState = JSON.stringify(state);
-        try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         _isApplyingRemote = false;
         renderLoginSamples();
         if (session) {
@@ -1180,7 +1189,7 @@
     }
     function saveState() {
       memoryState = JSON.stringify(state);
-      try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
       if (!_isApplyingRemote && state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
         clearTimeout(_cloudPushTimer);
         _cloudPushTimer = setTimeout(() => { pushStateToCloud(true); }, 500);
@@ -2425,7 +2434,7 @@ function doPost(e) {
                 shareUpgradeRequests: []
               };
               memoryState = JSON.stringify(state);
-              try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
+              try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
               if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
                 await pushStateToCloud(false);
               }
@@ -3174,7 +3183,7 @@ function doPost(e) {
         }
         state.registrationRequests.unshift(newReq);
         memoryState = JSON.stringify(state);
-        try { localStorage.setItem(STORAGE_KEY, memoryState); } catch (e) {}
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         logEventToCloud("register_success", "ثبت‌نام با موفقیت به شیت ارسال شد", { name, phone });
         document.getElementById("registerForm").reset();
         toast("درخواست عضویت شما با موفقیت ثبت شد و در انتظار تأیید مدیر است.");
