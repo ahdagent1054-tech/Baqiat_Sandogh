@@ -880,9 +880,30 @@
     }
     function extractRemoteState(payload) {
       if (!payload) return null;
-      if (Array.isArray(payload.members)) return payload;
-      if (payload.state && Array.isArray(payload.state.members)) return payload.state;
-      return null;
+      const base = Array.isArray(payload.members) ? payload : (payload.state && Array.isArray(payload.state.members) ? payload.state : null);
+      if (!base) return null;
+      const remoteRegs = Array.isArray(payload.registrations) ? payload.registrations : (Array.isArray(base.registrationRequests) ? base.registrationRequests : []);
+      const mergedRegs = Array.isArray(base.registrationRequests) ? [...base.registrationRequests] : [];
+      remoteRegs.forEach(r => {
+        if (!r || !r.id) return;
+        const idx = mergedRegs.findIndex(x => x && x.id === r.id);
+        if (idx >= 0) {
+          mergedRegs[idx] = { ...r, ...mergedRegs[idx], status: r.status || mergedRegs[idx].status || "pending" };
+        } else {
+          mergedRegs.push({
+            id: r.id,
+            name: r.name || "",
+            phone: String(r.phone || ""),
+            pass: String(r.pass || "1234"),
+            shares: Number(r.shares || 10),
+            cardNumber: String(r.cardNumber || ""),
+            bylawAccepted: true,
+            bylawAcceptedAt: r.bylawAccepted || r.bylawAcceptedAt || "",
+            status: r.status || "pending"
+          });
+        }
+      });
+      return { ...base, registrationRequests: mergedRegs };
     }
     async function pushStateToCloud(silent = true) {
       const rawUrl = String((state.settings && state.settings.cloudUrl) || "").trim();
@@ -1159,7 +1180,7 @@
           lotteryOverrides: (remote.lotteryOverrides && typeof remote.lotteryOverrides === "object") ? remote.lotteryOverrides : {},
           carryoverUsage: (remote.carryoverUsage && typeof remote.carryoverUsage === "object") ? remote.carryoverUsage : { usedFromMonths: [], totalUsed: 0, logs: [] },
           bonusLedger: Array.isArray(remote.bonusLedger) ? remote.bonusLedger : [],
-          registrationRequests: Array.isArray(remote.registrationRequests) ? remote.registrationRequests : [],
+          registrationRequests: mergeById(remote.registrationRequests, state.registrationRequests),
           shareUpgradeRequests: mergeById(remote.shareUpgradeRequests, state.shareUpgradeRequests)
         };
         memoryState = JSON.stringify(state);
@@ -1488,7 +1509,7 @@
       }
       renderNav();
       renderPage();
-      if (state.settings && state.settings.cloudUrl && state.settings.cloudAutoSync !== false) {
+      if (state.settings && state.settings.cloudUrl) {
         pullStateFromCloud(true);
       }
     }
