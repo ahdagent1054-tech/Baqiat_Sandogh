@@ -1808,7 +1808,17 @@
             renderPage();
           };
         } else if (activeNav === "payments") {
-          box.innerHTML = `<div class="card"><h3 style="margin-top:0">واریزی‌ها</h3>${renderPaymentsAccordion(state.payments, true)}</div>`;
+          const cancelledCount = state.payments.filter(p => p.status === "rejected" || p.status === "cancelled").length;
+          box.innerHTML = `<div class="card">
+            <div class="flex-between" style="margin-bottom:10px">
+              <h3 style="margin:0">واریزی‌ها</h3>
+              <div class="gap-8">
+                <button type="button" class="small secondary" onclick="clearCancelledPayments()">پاکسازی انصرافی‌ها (${cancelledCount})</button>
+                <button type="button" class="small danger" onclick="clearPaymentsHistory()">پاکسازی تاریخچه واریزی‌ها</button>
+              </div>
+            </div>
+            ${renderPaymentsAccordion(state.payments, true)}
+          </div>`;
         } else if (activeNav === "ledger") {
           box.innerHTML = `
             <div class="card">
@@ -2762,8 +2772,9 @@ function doPost(e) {
       if (!list.length) return `<p class="muted">موردی ثبت نشده است.</p>`;
       return list.map(p => {
         const m = getMember(p.memberId);
-        const cls = p.status === "approved" ? "ok" : (p.status === "rejected" ? "danger" : "warn");
-        const txt = p.status === "approved" ? "تأیید شده" : (p.status === "rejected" ? "رد شده" : "در انتظار");
+        const isCancelled = p.status === "rejected" || p.status === "cancelled";
+        const cls = p.status === "approved" ? "ok" : (isCancelled ? "danger" : "warn");
+        const txt = p.status === "approved" ? "تأیید شده" : (isCancelled ? "انصرافی / رد شده" : "در انتظار");
         return `
           <div class="acc-item">
             <button type="button" class="acc-head" onclick="this.nextElementSibling.classList.toggle('open')">
@@ -2772,16 +2783,96 @@ function doPost(e) {
             </button>
             <div class="acc-body">
               <div class="muted">کد پیگیری: <strong>${p.trackingCode}</strong> | ${p.createdAt}</div>
-              ${isAdmin && p.status === "pending" ? `
+              ${isAdmin ? `
                 <div class="gap-8" style="margin-top:10px">
-                  <button class="small" onclick="decide('${p.id}','approved')">تأیید</button>
-                  <button class="small danger" onclick="decide('${p.id}','rejected')">رد</button>
+                  ${p.status === "pending" ? `
+                    <button class="small" onclick="decide('${p.id}','approved')">تأیید</button>
+                    <button class="small danger" onclick="decide('${p.id}','rejected')">رد</button>
+                  ` : ""}
+                  <button class="small secondary" onclick="editPayment('${p.id}')">ویرایش</button>
+                  <button class="small danger" onclick="deletePayment('${p.id}')">حذف</button>
                 </div>
               ` : ""}
             </div>
           </div>
         `;
       }).join("");
+    }
+
+    function editPayment(id) {
+      const p = state.payments.find(x => x.id === id);
+      if (!p) return;
+      const newAmtRaw = prompt("مبلغ جدید (تومان):", String(p.amount || 0));
+      if (newAmtRaw === null) return;
+      const newAmt = Number(normDigits(newAmtRaw));
+      if (!newAmt || newAmt < 0) return toast("مبلغ نامعتبر است.");
+      const newTrk = prompt("کد پیگیری جدید:", p.trackingCode || "");
+      if (newTrk === null) return;
+      const newMonth = prompt("ماه پرداخت:", p.monthLabel || getCurrentMonthLabel());
+      if (newMonth === null) return;
+      const newStatus = prompt("وضعیت (pending / approved / cancelled):", p.status || "pending");
+      if (newStatus === null) return;
+      const st = newStatus.trim();
+      if (!["pending", "approved", "rejected", "cancelled"].includes(st)) {
+        return toast("وضعیت نامعتبر است (pending, approved, cancelled).");
+      }
+      const prevStatus = p.status;
+      p.amount = newAmt;
+      p.trackingCode = newTrk.trim();
+      p.monthLabel = newMonth.trim() || p.monthLabel;
+      p.status = st;
+      if (prevStatus !== "approved" && st === "approved") {
+        const m = getMember(p.memberId);
+        state.ledger.push({
+          id: "t" + Date.now(),
+          kind: "deposit",
+          memberId: p.memberId,
+          monthLabel: p.monthLabel,
+          amount: p.amount,
+          desc: `واریز ${m ? m.name : ""} (${p.trackingCode})`,
+          date: persianNow()
+        });
+      }
+      saveState();
+      toast("واریزی ویرایش شد.");
+      renderNav();
+      renderPage();
+    }
+
+    function deletePayment(id) {
+      const p = state.payments.find(x => x.id === id);
+      if (!p) return;
+      if (!confirm("این مورد از لیست واریزی‌ها حذف شود؟")) return;
+      state.payments = state.payments.filter(x => x.id !== id);
+      saveState();
+      toast("واریزی حذف شد.");
+      renderNav();
+      renderPage();
+    }
+
+    function clearCancelledPayments() {
+      const before = state.payments.length;
+      state.payments = state.payments.filter(p => p.status !== "rejected" && p.status !== "cancelled");
+      const removed = before - state.payments.length;
+      if (!removed) return toast("مورد انصرافی یا ردشده‌ای برای پاکسازی وجود ندارد.");
+      if (!confirm(`${removed} مورد انصرافی/ردشده پاکسازی شود؟`)) {
+        pullStateFromCloud(true);
+        return;
+      }
+      saveState();
+      toast(`${removed} مورد انصرافی پاکسازی شد.`);
+      renderNav();
+      renderPage();
+    }
+
+    function clearPaymentsHistory() {
+      if (!state.payments.length) return toast("تاریخچه واریزی‌ها خالی است.");
+      if (!confirm("کل تاریخچه واریزی‌ها پاکسازی شود؟ (تراکنش‌های ثبت‌شده در گردش حساب دست‌نخورده می‌مانند)")) return;
+      state.payments = [];
+      saveState();
+      toast("تاریخچه واریزی‌ها پاکسازی شد.");
+      renderNav();
+      renderPage();
     }
 
     function decideShareUpgrade(id, decision) {
