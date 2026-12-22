@@ -1124,7 +1124,27 @@
       }
       const provider = getCloudProvider();
       const secretKey = String((state.settings && state.settings.cloudSecretKey) || "").trim();
+      let isSyncing = false;
+      const setSyncUi = (active) => {
+        const btns = document.querySelectorAll('button[onclick*="pullStateFromCloud"], #btnCloudPull');
+        btns.forEach(b => {
+          if (active) {
+            if (!b.dataset.origText) b.dataset.origText = b.textContent;
+            b.disabled = true;
+            b.textContent = "در حال بروزرسانی...";
+          } else {
+            b.disabled = false;
+            if (b.dataset.origText) {
+              b.textContent = b.dataset.origText;
+              delete b.dataset.origText;
+            }
+          }
+        });
+        if (active && !silent) toast("در حال بروزرسانی اطلاعات از سرور...");
+      };
       try {
+        isSyncing = true;
+        setSyncUi(true);
         const fetchUrl = provider === "apps_script"
           ? buildAppsScriptGetUrl(rawUrl, secretKey)
           : normalizeCloudJsonUrl(rawUrl);
@@ -1179,10 +1199,12 @@
           renderNav();
           renderPage();
         }
+        setSyncUi(false);
         if (!silent) toast("آخرین نسخه داده‌ها از سرور دریافت شد.");
         return true;
       } catch (err) {
         _isApplyingRemote = false;
+        setSyncUi(false);
         if (!silent) toast("خطا در دریافت از سرور: آدرس، کلید یا دسترسی را بررسی کنید.");
         return false;
       }
@@ -1217,9 +1239,30 @@
       }
     }
 
+    function getSystemPersianMonthIndex() {
+      try {
+        const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "numeric" }).formatToParts(new Date());
+        const mPart = parts.find(p => p.type === "month");
+        const mNum = Number(normDigits(mPart ? mPart.value : ""));
+        if (mNum >= 1 && mNum <= 12) return mNum - 1;
+      } catch (e) {}
+      return Math.min(11, Math.max(0, (state.settings.currentMonthIndex ?? 1)));
+    }
+
+    function getSystemPersianYear() {
+      try {
+        const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric" }).formatToParts(new Date());
+        const yPart = parts.find(p => p.type === "year");
+        const yNum = Number(normDigits(yPart ? yPart.value : ""));
+        if (yNum >= 1300 && yNum <= 1600) return yNum;
+      } catch (e) {}
+      return state.settings.year || 1405;
+    }
+
     function getCurrentMonthLabel() {
-      const mIdx = Math.min(11, Math.max(0, (state.settings.currentMonthIndex ?? 1)));
-      return `${MONTHS[mIdx]} ${state.settings.year}`;
+      const mIdx = getSystemPersianMonthIndex();
+      const yNum = getSystemPersianYear();
+      return `${MONTHS[mIdx]} ${yNum}`;
     }
 
     function hasPaidCurrentMonthShare(memberId) {
@@ -1685,10 +1728,13 @@
             </div>
 
             <div class="card">
-              <h3 style="margin-top:0">مانده ماهانه صندوق</h3>
+              <div class="flex-between" style="margin-bottom:10px">
+                <h3 style="margin:0">مانده ماهانه صندوق</h3>
+                <button type="button" class="small danger" onclick="clearMonthlySummary()">پاکسازی تاریخچه مانده ماهانه</button>
+              </div>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>ماه</th><th>موجودی ابتدا</th><th>خالص ماه</th><th>مانده پایان دوره</th></tr></thead>
+                  <thead><tr><th>ماه</th><th>موجودی ابتدا</th><th>خالص ماه</th><th>مانده پایان دوره</th><th>حذف</th></tr></thead>
                   <tbody>
                     ${(() => {
                       let prevEnd = 0;
@@ -1697,11 +1743,13 @@
                         const endBal = startBal + row.net;
                         prevEnd = endBal;
                         const netText = (row.net < 0 ? "−" : "+") + Math.abs(row.net).toLocaleString("fa-IR") + " تومان";
+                        const safeLabel = String(row.monthLabel || "").replace(/'/g, "\'");
                         return `<tr>
                           <td><strong>${row.monthLabel}</strong></td>
                           <td class="num-cell">${fmt(startBal)}</td>
                           <td class="num-cell" style="font-weight:800;color:${row.net >= 0 ? "var(--ok)" : "var(--danger)"}">${netText}</td>
                           <td class="num-cell" style="font-weight:800;color:var(--primary)">${fmt(endBal)}</td>
+                          <td><button type="button" class="small danger" onclick="deleteMonthLedger('${safeLabel}')">حذف</button></td>
                         </tr>`;
                       }).join("");
                     })()}
@@ -1857,6 +1905,7 @@
               <div class="flex-between">
                 <h3 style="margin:0">تراکنش‌ها</h3>
                 <div class="gap-8" id="ledgerFilters">
+                  <button type="button" class="small danger" onclick="clearLedgerHistory()">پاکسازی تاریخچه تراکنش‌ها</button>
                   <button type="button" class="small" data-kind="all">همه</button>
                   <button type="button" class="small secondary" data-kind="deposit">واریزی</button>
                   <button type="button" class="small secondary" data-kind="installment">قسط</button>
@@ -2865,6 +2914,43 @@ function doPost(e) {
       renderPage();
     }
 
+
+    function deleteLedgerItem(id) {
+      if (!id) return;
+      if (!confirm("این تراکنش از گردش حساب حذف شود؟")) return;
+      state.ledger = state.ledger.filter(t => t.id !== id);
+      saveState();
+      toast("تراکنش حذف شد.");
+      renderPage();
+    }
+
+    function clearLedgerHistory() {
+      if (!state.ledger.length) return toast("تاریخچه تراکنش‌ها خالی است.");
+      if (!confirm("کل تاریخچه تراکنش‌ها و مانده ماهانه پاکسازی شود؟")) return;
+      state.ledger = [];
+      saveState();
+      toast("تاریخچه تراکنش‌ها پاکسازی شد.");
+      renderPage();
+    }
+
+    function deleteMonthLedger(monthLabel) {
+      if (!monthLabel) return;
+      if (!confirm(`تمام تراکنش‌های مربوط به «${monthLabel}» حذف شوند؟`)) return;
+      state.ledger = state.ledger.filter(t => (t.monthLabel || "نامشخص") !== monthLabel);
+      saveState();
+      toast(`تراکنش‌های ${monthLabel} حذف شدند.`);
+      renderPage();
+    }
+
+    function clearMonthlySummary() {
+      if (!state.ledger.length) return toast("تاریخچه مانده ماهانه خالی است.");
+      if (!confirm("کل تاریخچه مانده ماهانه (تراکنش‌های ثبت‌شده در دفتر کل) پاکسازی شود؟")) return;
+      state.ledger = [];
+      saveState();
+      toast("تاریخچه مانده ماهانه پاکسازی شد.");
+      renderPage();
+    }
+
     function clearPaymentsHistory() {
       if (!state.payments.length) return toast("تاریخچه واریزی‌ها خالی است.");
       if (!confirm("کل تاریخچه واریزی‌ها پاکسازی شود؟ (تراکنش‌های ثبت‌شده در گردش حساب دست‌نخورده می‌مانند)")) return;
@@ -3130,7 +3216,7 @@ function doPost(e) {
         refund: ["انصراف / استرداد", "warn"],
         loan_out: ["پرداخت وام", "danger"]
       };
-      return `<div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>سربرگ</th><th>شرح</th><th>مبلغ</th><th>مانده</th></tr></thead><tbody>${
+      return `<div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>سربرگ</th><th>شرح</th><th>مبلغ</th><th>مانده</th><th>حذف</th></tr></thead><tbody>${
         [...rows].reverse().map(r => {
           const k = inferKind(r);
           const [lbl, cls] = labels[k] || ["تراکنش", "ok"];
@@ -3140,6 +3226,7 @@ function doPost(e) {
             <td>${r.desc}</td>
             <td style="font-weight:700;color:${r.amount >= 0 ? "var(--ok)" : "var(--danger)"}">${r.amount >= 0 ? "+" : ""}${Number(r.amount).toLocaleString("fa-IR")}</td>
             <td>${Number(r.balanceAfter).toLocaleString("fa-IR")}</td>
+            <td>${session && session.role === "admin" ? `<button type="button" class="small danger" onclick="deleteLedgerItem('${r.id}')">حذف</button>` : "-"}</td>
           </tr>`;
         }).join("")
       }</tbody></table></div>`;
